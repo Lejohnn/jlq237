@@ -1,0 +1,285 @@
+// This is your Prisma schema file for SQLite (temporary)
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+// ================================
+// AUTHENTICATION & AUTHORIZATION
+// ================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String   // Hashed password
+  firstName String
+  lastName  String
+  phone     String?
+  avatar    String?
+  isActive  Boolean  @default(true)
+  lastLogin DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  roleId String
+  role   Role   @relation(fields: [roleId], references: [id])
+  
+  orders    Order[]
+  articles  Article[]
+  auditLogs AuditLog[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String @id @default(cuid())
+  name        String @unique // SUPER_ADMIN, ADMIN, PRODUCT_MANAGER, CONTENT_MANAGER, ORDER_MANAGER
+  description String
+  permissions String // JSON string for SQLite
+  isActive    Boolean @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  users User[]
+
+  @@map("roles")
+}
+
+// ================================
+// PRODUCT CATALOG
+// ================================
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  slug        String   @unique
+  description String?
+  image       String?
+  isActive    Boolean  @default(true)
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  products Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  shortDescription String?
+  price       Float
+  comparePrice Float? // Prix barré pour les promotions
+  costPrice   Float? // Prix d'achat brut (sans les contraintes d'acquisition)
+  acquisitionCost Float? // Prix d'achat + 1000F (contraintes d'acquisition)
+  profit      Float? // Bénéfice avant déduction des 30% pour l'œuvre de Dieu
+  netProfit   Float? // Bénéfice net après déduction des 30%
+  godWorkDonation Float? // Montant réservé à l'œuvre de Dieu (30% du bénéfice)
+  sku         String? @unique // Stock Keeping Unit
+  barcode     String? @unique
+  weight      Float?
+  dimensions  String? // "L x W x H"
+  
+  // Stock management
+  stock       Int      @default(0)
+  lowStockThreshold Int @default(5)
+  trackStock  Boolean  @default(true)
+  
+  // Status
+  status      String   @default("ACTIVE") // ACTIVE, INACTIVE, DRAFT, ARCHIVED
+  isActive    Boolean  @default(true)
+  isFeatured  Boolean  @default(false)
+  
+  // SEO
+  metaTitle       String?
+  metaDescription String?
+  
+  // Images
+  images     String? // JSON string for SQLite
+  thumbnail  String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  categoryId String
+  category   Category @relation(fields: [categoryId], references: [id])
+  
+  orderItems OrderItem[]
+
+  @@map("products")
+}
+
+// ================================
+// ORDERS & CUSTOMERS
+// ================================
+
+model Customer {
+  id        String   @id @default(cuid())
+  firstName String
+  lastName  String
+  email     String?  @unique
+  phone     String?  @unique
+  address   String?
+  city      String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  orders Order[]
+
+  @@map("customers")
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  orderNumber   String      @unique @default(cuid())
+  status        String      @default("PENDING") // PENDING, CONFIRMED, PROCESSING, SHIPPED, DELIVERED, CANCELLED, REFUNDED
+  
+  // Customer info
+  customerId    String?
+  customer      Customer?   @relation(fields: [customerId], references: [id])
+  customerName  String // Fallback if no customer record
+  customerPhone String
+  customerEmail String?
+  
+  // Order details
+  subtotal      Float
+  tax           Float       @default(0)
+  shipping      Float       @default(0)
+  discount      Float       @default(0)
+  total         Float
+  
+  // Payment
+  paymentMethod String      @default("CASH") // CASH, MOBILE_MONEY, BANK_TRANSFER, CARD
+  paymentStatus String      @default("PENDING") // PENDING, PAID, FAILED, REFUNDED
+  paidAt        DateTime?
+  
+  // Shipping
+  shippingAddress String?
+  shippingMethod  String?
+  trackingNumber  String?
+  shippedAt       DateTime?
+  deliveredAt     DateTime?
+  
+  // Notes
+  notes         String?
+  internalNotes String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  items     OrderItem[]
+  createdBy String?
+  creator   User?   @relation(fields: [createdBy], references: [id])
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id        String @id @default(cuid())
+  quantity  Int
+  price     Float // Price at time of order
+  total     Float // quantity * price
+  
+  createdAt DateTime @default(now())
+
+  // Relations
+  orderId   String
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@map("order_items")
+}
+
+// ================================
+// CONTENT MANAGEMENT
+// ================================
+
+model Article {
+  id          String        @id @default(cuid())
+  title       String
+  slug        String        @unique
+  content     String        // HTML content
+  excerpt     String?
+  type        String        @default("GENERAL") // GENERAL, TIP_OF_THE_DAY, PRODUCT_FEATURE, NEWS, PROMOTION
+  
+  // SEO
+  metaTitle       String?
+  metaDescription String?
+  
+  // Media
+  featuredImage String?
+  
+  // Status
+  status      String        @default("DRAFT") // DRAFT, PUBLISHED, ARCHIVED
+  isPublished Boolean       @default(false)
+  publishedAt DateTime?
+  
+  // Scheduling
+  scheduledFor DateTime?
+  
+  // Analytics
+  views       Int           @default(0)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+
+  @@map("articles")
+}
+
+// ================================
+// SYSTEM & AUDIT
+// ================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  action    String   // CREATE, UPDATE, DELETE, LOGIN, etc.
+  resource  String   // products, orders, users, etc.
+  resourceId String? // ID of the affected resource
+  oldValues String?  // JSON string for SQLite
+  newValues String?  // JSON string for SQLite
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  // Relations
+  userId String
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@map("audit_logs")
+}
+
+model Setting {
+  id    String @id @default(cuid())
+  key   String @unique
+  value String
+  type  String @default("string") // string, number, boolean, json
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("settings")
+}
